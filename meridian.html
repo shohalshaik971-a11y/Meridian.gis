@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Meridian — Coordinate & Geometry Workbench</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.css" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+
+<style>
+  :root{
+    --ink:#10181F;
+    --ink-2:#182430;
+    --panel-border:#26343F;
+    --paper:#EFE7D8;
+    --paper-dim:#d9d0bd;
+    --pen:#E2622B;
+    --pen-dim:#a8481f;
+    --teal:#3E7068;
+    --slate:#8FA0A6;
+    --slate-dim:#5b6d73;
+    --good:#6FAE8C;
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    margin:0; padding:0; height:100%;
+    background:var(--ink);
+    color:var(--paper);
+    font-family:'IBM Plex Sans', sans-serif;
+    overflow:hidden;
+  }
+  .mono{font-family:'IBM Plex Mono', monospace;}
+
+  /* ---------- layout shell ---------- */
+  .app{
+    display:grid;
+    grid-template-rows:52px 1fr 30px;
+    grid-template-columns:64px 1fr 300px;
+    grid-template-areas:
+      "header header header"
+      "tray map side"
+      "tray status status";
+    height:100vh;
+    width:100vw;
+  }
+
+  /* ---------- header ---------- */
+  .header{
+    grid-area:header;
+    display:flex; align-items:center; justify-content:space-between;
+    padding:0 16px;
+    background:var(--ink-2);
+    border-bottom:1px solid var(--panel-border);
+    z-index:20;
+  }
+  .brand{ display:flex; align-items:center; gap:10px; }
+  .brand-mark{
+    width:26px;height:26px;position:relative;flex-shrink:0;
+  }
+  .brand-mark svg{width:100%;height:100%;}
+  .brand-text{ font-family:'IBM Plex Mono', monospace; font-weight:600; font-size:15px; letter-spacing:0.06em; color:var(--paper); }
+  .brand-sub{ font-size:10px; color:var(--slate); letter-spacing:0.12em; text-transform:uppercase; margin-top:1px; }
+
+  .basemap-switch{ display:flex; gap:2px; background:var(--ink); border:1px solid var(--panel-border); border-radius:4px; padding:2px; }
+  .basemap-switch button{
+    background:transparent; border:none; color:var(--slate);
+    font-family:'IBM Plex Mono', monospace; font-size:10.5px; letter-spacing:0.06em;
+    padding:6px 10px; border-radius:3px; cursor:pointer; text-transform:uppercase;
+  }
+  .basemap-switch button.active{ background:var(--pen); color:#1a0d06; font-weight:600; }
+  .basemap-switch button:hover:not(.active){ color:var(--paper); }
+
+  /* ---------- tool tray ---------- */
+  .tray{
+    grid-area:tray;
+    background:var(--ink-2);
+    border-right:1px solid var(--panel-border);
+    display:flex; flex-direction:column; align-items:center;
+    padding:10px 0; gap:4px; z-index:15;
+  }
+  .tray-group{ display:flex; flex-direction:column; gap:4px; width:100%; align-items:center; }
+  .tray-divider{ width:32px; height:1px; background:var(--panel-border); margin:8px 0; }
+  .tray-btn{
+    width:46px; height:46px; border-radius:6px; border:1px solid transparent;
+    background:transparent; color:var(--slate); cursor:pointer;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
+    position:relative;
+  }
+  .tray-btn svg{ width:18px; height:18px; }
+  .tray-btn .lbl{ font-family:'IBM Plex Mono', monospace; font-size:7.5px; letter-spacing:0.03em; text-transform:uppercase; }
+  .tray-btn:hover{ background:var(--ink); color:var(--paper); border-color:var(--panel-border); }
+  .tray-btn.active{ background:rgba(226,98,43,0.15); color:var(--pen); border-color:var(--pen-dim); }
+  .tray-btn[disabled]{ opacity:0.3; cursor:not-allowed; }
+  .tray-btn .tip{
+    position:absolute; left:56px; top:50%; transform:translateY(-50%);
+    background:var(--ink); border:1px solid var(--panel-border); color:var(--paper);
+    font-size:11px; padding:4px 8px; border-radius:4px; white-space:nowrap;
+    opacity:0; pointer-events:none; transition:opacity .12s ease; z-index:50;
+  }
+  .tray-btn:hover .tip{ opacity:1; }
+
+  /* ---------- map ---------- */
+  .mapwrap{ grid-area:map; position:relative; }
+  #map{ width:100%; height:100%; background:#0b1116; }
+  .leaflet-container{ font-family:'IBM Plex Sans', sans-serif; cursor:crosshair !important; }
+
+  .compass{
+    position:absolute; top:14px; right:14px; width:52px; height:52px; z-index:10;
+    background:rgba(16,24,31,0.85); border:1px solid var(--panel-border); border-radius:50%;
+    backdrop-filter:blur(2px);
+  }
+
+  .grid-toggle-hint{
+    position:absolute; bottom:14px; left:14px; z-index:10;
+    font-family:'IBM Plex Mono', monospace; font-size:10px; color:var(--slate-dim);
+    background:rgba(16,24,31,0.7); padding:4px 8px; border-radius:3px; border:1px solid var(--panel-border);
+  }
+
+  /* ---------- side panel ---------- */
+  .side{
+    grid-area:side;
+    background:var(--ink-2);
+    border-left:1px solid var(--panel-border);
+    overflow-y:auto;
+    display:flex; flex-direction:column;
+  }
+  .side::-webkit-scrollbar{ width:8px; }
+  .side::-webkit-scrollbar-thumb{ background:var(--panel-border); border-radius:4px; }
+
+  .panel{ border-bottom:1px solid var(--panel-border); padding:14px 16px; }
+  .panel-title{
+    font-family:'IBM Plex Mono', monospace; font-size:10.5px; letter-spacing:0.12em; text-transform:uppercase;
+    color:var(--teal); margin:0 0 10px 0; display:flex; align-items:center; gap:6px;
+  }
+  .panel-title::before{ content:''; width:5px; height:5px; background:var(--teal); border-radius:1px; display:inline-block; }
+
+  .readout-empty{ color:var(--slate-dim); font-size:12px; line-height:1.5; }
+  .readout-row{ display:flex; justify-content:space-between; align-items:baseline; padding:5px 0; border-bottom:1px dashed var(--panel-border); }
+  .readout-row:last-child{ border-bottom:none; }
+  .readout-k{ font-size:11px; color:var(--slate); text-transform:uppercase; letter-spacing:0.05em; }
+  .readout-v{ font-family:'IBM Plex Mono', monospace; font-size:13.5px; color:var(--paper); font-weight:500; text-align:right; }
+  .readout-v.pen{ color:var(--pen); }
+
+  .field{ margin-bottom:8px; }
+  .field label{ display:block; font-size:10.5px; color:var(--slate); text-transform:uppercase; letter-spacing:0.05em; margin-bottom:4px; }
+  .field input, .field select{
+    width:100%; background:var(--ink); border:1px solid var(--panel-border); color:var(--paper);
+    font-family:'IBM Plex Mono', monospace; font-size:13px; padding:7px 8px; border-radius:4px; outline:none;
+  }
+  .field input:focus{ border-color:var(--teal); }
+  .field-row{ display:flex; gap:8px; }
+  .field-row .field{ flex:1; }
+
+  .btn{
+    width:100%; background:var(--pen); color:#1a0d06; border:none; font-family:'IBM Plex Mono', monospace;
+    font-weight:600; font-size:11.5px; letter-spacing:0.05em; text-transform:uppercase; padding:9px 10px;
+    border-radius:4px; cursor:pointer; margin-top:6px; transition:background .1s ease;
+  }
+  .btn:hover{ background:#f17240; }
+  .btn.ghost{ background:transparent; border:1px solid var(--panel-border); color:var(--slate); }
+  .btn.ghost:hover{ color:var(--paper); border-color:var(--slate); }
+  .btn-row{ display:flex; gap:8px; }
+  .btn-row .btn{ margin-top:6px; }
+
+  .conv-out{ margin-top:10px; }
+  .conv-line{ display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px dashed var(--panel-border); font-size:12.5px; }
+  .conv-line:last-child{ border-bottom:none; }
+  .conv-k{ color:var(--slate); }
+  .conv-v{ font-family:'IBM Plex Mono', monospace; color:var(--paper); cursor:pointer; }
+  .conv-v:hover{ color:var(--pen); }
+
+  .featlist{ max-height:140px; overflow-y:auto; }
+  .featitem{
+    display:flex; justify-content:space-between; align-items:center;
+    padding:6px 8px; border-radius:4px; font-size:12px; cursor:pointer;
+    border:1px solid transparent;
+  }
+  .featitem:hover{ background:var(--ink); border-color:var(--panel-border); }
+  .featitem .fname{ display:flex; align-items:center; gap:6px; color:var(--paper); }
+  .featitem .fdel{ color:var(--slate-dim); }
+  .featitem .fdel:hover{ color:var(--pen); }
+
+  /* ---------- status bar ---------- */
+  .status{
+    grid-area:status;
+    background:var(--ink-2);
+    border-top:1px solid var(--panel-border);
+    display:flex; align-items:center; gap:22px; padding:0 16px;
+    font-family:'IBM Plex Mono', monospace; font-size:11px; color:var(--slate);
+  }
+  .status .stat{ display:flex; gap:6px; align-items:center; }
+  .status .stat .k{ color:var(--slate-dim); text-transform:uppercase; letter-spacing:0.06em; font-size:9.5px; }
+  .status .stat .v{ color:var(--paper); }
+  .status .dot{ width:6px; height:6px; border-radius:50%; background:var(--good); box-shadow:0 0 6px var(--good); }
+  .status .sep{ width:1px; height:14px; background:var(--panel-border); }
+  .status .fill{ flex:1; }
+
+  /* leaflet overrides */
+  .leaflet-draw-toolbar{ display:none !important; }
+  .leaflet-popup-content-wrapper{ background:var(--ink-2); color:var(--paper); border:1px solid var(--panel-border); border-radius:6px; }
+  .leaflet-popup-content{ font-family:'IBM Plex Mono', monospace; font-size:12px; margin:8px 10px; }
+  .leaflet-popup-tip{ background:var(--ink-2); border:1px solid var(--panel-border); }
+  .leaflet-control-attribution{ background:rgba(16,24,31,0.7) !important; color:var(--slate-dim) !important; font-size:9px !important; }
+  .leaflet-control-attribution a{ color:var(--slate) !important; }
+  .leaflet-control-zoom{ display:none; }
+
+  ::selection{ background:var(--pen); color:#1a0d06; }
+
+  input[type=file]{ display:none; }
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- HEADER -->
+  <div class="header">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg viewBox="0 0 26 26" fill="none">
+          <circle cx="13" cy="13" r="11.5" stroke="#E2622B" stroke-width="1.4"/>
+          <line x1="13" y1="1.5" x2="13" y2="24.5" stroke="#3E7068" stroke-width="1"/>
+          <line x1="1.5" y1="13" x2="24.5" y2="13" stroke="#3E7068" stroke-width="1"/>
+          <circle cx="13" cy="13" r="2" fill="#E2622B"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-text">MERIDIAN</div>
+        <div class="brand-sub">Coordinate &amp; Geometry Workbench</div>
+      </div>
+    </div>
+    <div class="basemap-switch" id="basemapSwitch">
+      <button data-layer="topo" class="active">Topo</button>
+      <button data-layer="sat">Satellite</button>
+      <button data-layer="dark">Dark</button>
+      <button data-layer="grid">Graticule</button>
+    </div>
+  </div>
+
+  <!-- TOOL TRAY -->
+  <div class="tray">
+    <div class="tray-group">
+      <button class="tray-btn" data-tool="point" title="">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+        <span class="lbl">Point</span>
+        <span class="tip">Place a point</span>
+      </button>
+      <button class="tray-btn" data-tool="line" title="">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 18 L10 8 L14 14 L20 4"/><circle cx="4" cy="18" r="1.4" fill="currentColor"/><circle cx="20" cy="4" r="1.4" fill="currentColor"/></svg>
+        <span class="lbl">Line</span>
+        <span class="tip">Draw a line — measure length</span>
+      </button>
+      <button class="tray-btn" data-tool="polygon" title="">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3 L21 9 L18 20 L6 20 L3 9 Z"/></svg>
+        <span class="lbl">Area</span>
+        <span class="tip">Draw a polygon — measure area</span>
+      </button>
+    </div>
+    <div class="tray-divider"></div>
+    <div class="tray-group">
+      <button class="tray-btn" id="bufferBtn" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="9" stroke-dasharray="2.5 2.5"/></svg>
+        <span class="lbl">Buffer</span>
+        <span class="tip">Buffer selected feature</span>
+      </button>
+      <button class="tray-btn" id="clearBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>
+        <span class="lbl">Clear</span>
+        <span class="tip">Clear all features</span>
+      </button>
+    </div>
+    <div class="tray-divider"></div>
+    <div class="tray-group">
+      <button class="tray-btn" id="importBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v3h16v-3"/></svg>
+        <span class="lbl">Import</span>
+        <span class="tip">Import GeoJSON</span>
+      </button>
+      <button class="tray-btn" id="exportBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 15V3m0 0L8 7m4-4l4 4M4 17v3h16v-3"/></svg>
+        <span class="lbl">Export</span>
+        <span class="tip">Export GeoJSON</span>
+      </button>
+      <input type="file" id="fileInput" accept=".json,.geojson,application/geo+json,application/json" />
+    </div>
+  </div>
+
+  <!-- MAP -->
+  <div class="mapwrap">
+    <div id="map"></div>
+    <svg class="compass" viewBox="0 0 52 52">
+      <circle cx="26" cy="26" r="24" fill="none" stroke="#26343F" stroke-width="1"/>
+      <path d="M26 6 L30 26 L26 46 L22 26 Z" fill="#E2622B" opacity="0.9"/>
+      <text x="26" y="12" text-anchor="middle" fill="#EFE7D8" font-size="8" font-family="IBM Plex Mono">N</text>
+    </svg>
+    <div class="grid-toggle-hint">CLICK MAP TO DROP VERTICES · DOUBLE-CLICK TO FINISH</div>
+  </div>
+
+  <!-- SIDE PANEL -->
+  <div class="side">
+
+    <div class="panel">
+      <div class="panel-title">Measurement Readout</div>
+      <div id="measureBody">
+        <div class="readout-empty">Select Point, Line, or Area from the tray, then draw on the map to see live measurements.</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">Coordinate Converter</div>
+      <div class="field-row">
+        <div class="field">
+          <label>Latitude (DD)</label>
+          <input type="text" id="convLat" placeholder="35.1495" value="35.1495">
+        </div>
+        <div class="field">
+          <label>Longitude (DD)</label>
+          <input type="text" id="convLon" placeholder="-90.0490" value="-90.0490">
+        </div>
+      </div>
+      <button class="btn" id="convBtn">Convert</button>
+      <div class="conv-out" id="convOut"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">Buffer Tool</div>
+      <div class="field-row">
+        <div class="field">
+          <label>Distance</label>
+          <input type="text" id="bufferDist" value="500">
+        </div>
+        <div class="field">
+          <label>Units</label>
+          <select id="bufferUnit">
+            <option value="meters">meters</option>
+            <option value="kilometers">kilometers</option>
+            <option value="miles">miles</option>
+            <option value="feet">feet</option>
+          </select>
+        </div>
+      </div>
+      <div class="readout-empty" id="bufferHint">Select a feature on the map, then generate a buffer around it.</div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">Feature List</div>
+      <div class="featlist" id="featList">
+        <div class="readout-empty">No features yet.</div>
+      </div>
+      <div class="btn-row">
+        <button class="btn ghost" id="zoomAllBtn">Zoom to all</button>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- STATUS BAR -->
+  <div class="status">
+    <div class="stat"><span class="dot"></span><span class="v" id="statMode">Idle</span></div>
+    <div class="sep"></div>
+    <div class="stat"><span class="k">Cursor</span><span class="v" id="statCursor">—, —</span></div>
+    <div class="sep"></div>
+    <div class="stat"><span class="k">Zoom</span><span class="v" id="statZoom">—</span></div>
+    <div class="sep"></div>
+    <div class="stat"><span class="k">Scale</span><span class="v" id="statScale">—</span></div>
+    <div class="fill"></div>
+    <div class="stat"><span class="k">Features</span><span class="v" id="statCount">0</span></div>
+  </div>
+
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Turf.js/6.5.0/turf.min.js"></script>
+
+<script>
+(function(){
+
+  // ---------------- MAP SETUP ----------------
+  const map = L.map('map', { zoomControl:true, attributionControl:true }).setView([35.1495, -90.0490], 12);
+  L.control.zoom({position:'bottomright'}).addTo(map);
+
+  const layers = {
+    topo: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom:17, attribution:'© OpenTopoMap contributors' }),
+    sat: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom:19, attribution:'© Esri' }),
+    dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom:19, attribution:'© CARTO' })
+  };
+  layers.topo.addTo(map);
+  let currentBase = 'topo';
+  let graticuleOn = false;
+  let graticuleLayer = null;
+
+  document.getElementById('basemapSwitch').addEventListener('click', (e)=>{
+    const btn = e.target.closest('button'); if(!btn) return;
+    const key = btn.dataset.layer;
+    if(key === 'grid'){
+      graticuleOn = !graticuleOn;
+      btn.classList.toggle('active', graticuleOn);
+      toggleGraticule(graticuleOn);
+      return;
+    }
+    [...document.getElementById('basemapSwitch').children].forEach(b=>{
+      if(b.dataset.layer !== 'grid') b.classList.remove('active');
+    });
+    btn.classList.add('active');
+    if(layers[currentBase]) map.removeLayer(layers[currentBase]);
+    currentBase = key;
+    layers[key].addTo(map);
+  });
+
+  function toggleGraticule(on){
+    if(graticuleLayer){ map.removeLayer(graticuleLayer); graticuleLayer = null; }
+    if(!on) return;
+    graticuleLayer = L.layerGroup().addTo(map);
+    const step = 1;
+    for(let lat=-80; lat<=80; lat+=step){
+      L.polyline([[lat,-180],[lat,180]], {color:'#3E7068', weight:0.5, opacity:0.35}).addTo(graticuleLayer);
+    }
+    for(let lon=-180; lon<=180; lon+=step){
+      L.polyline([[-85,lon],[85,lon]], {color:'#3E7068', weight:0.5, opacity:0.35}).addTo(graticuleLayer);
+    }
+  }
+
+  // ---------------- FEATURE STORE ----------------
+  const drawnItems = new L.FeatureGroup().addTo(map);
+  let featureSeq = 1;
+  let activeTool = null;
+  let drawHandler = null;
+  let selectedLayer = null;
+
+  const featureMeta = new Map(); // layer -> {id, type, name}
+
+  function setMode(text){ document.getElementById('statMode').textContent = text; }
+
+  function styleFor(type){
+    if(type==='point') return { radius:6, color:'#E2622B', fillColor:'#E2622B', fillOpacity:0.9, weight:1.5 };
+    if(type==='line') return { color:'#E2622B', weight:3 };
+    return { color:'#3E7068', weight:2, fillColor:'#3E7068', fillOpacity:0.18 };
+  }
+
+  function addFeature(layer, type){
+    const id = featureSeq++;
+    const name = (type[0].toUpperCase()+type.slice(1)) + ' ' + id;
+    featureMeta.set(layer, {id, type, name});
+    layer.setStyle ? layer.setStyle(styleFor(type)) : null;
+    drawnItems.addLayer(layer);
+    layer.on('click', (e)=>{
+      L.DomEvent.stopPropagation(e);
+      selectLayer(layer);
+    });
+    selectLayer(layer);
+    refreshFeatureList();
+    updateBufferState();
+  }
+
+  function selectLayer(layer){
+    selectedLayer = layer;
+    const meta = featureMeta.get(layer);
+    if(!meta) return;
+    updateMeasurePanel(layer, meta);
+    updateBufferState();
+    refreshFeatureList();
+  }
+
+  function updateBufferState(){
+    const btn = document.getElementById('bufferBtn');
+    const hint = document.getElementById('bufferHint');
+    if(selectedLayer && featureMeta.has(selectedLayer)){
+      btn.disabled = false;
+      hint.textContent = 'Ready to buffer: ' + featureMeta.get(selectedLayer).name;
+    } else {
+      btn.disabled = true;
+      hint.textContent = 'Select a feature on the map, then generate a buffer around it.';
+    }
+  }
+
+  // ---------------- MEASUREMENT ----------------
+  function fmtNum(n, d){ return Number(n).toLocaleString(undefined, {maximumFractionDigits:d, minimumFractionDigits:0}); }
+
+  function updateMeasurePanel(layer, meta){
+    const body = document.getElementById('measureBody');
+    const gj = layer.toGeoJSON();
+    let rows = '';
+    if(meta.type === 'point'){
+      const [lon, lat] = gj.geometry.coordinates;
+      rows += row('Name', meta.name);
+      rows += row('Latitude', lat.toFixed(6));
+      rows += row('Longitude', lon.toFixed(6));
+      rows += row('DMS', toDMS(lat,true) + ' / ' + toDMS(lon,false));
+    } else if(meta.type === 'line'){
+      const km = turf.length(gj, {units:'kilometers'});
+      rows += row('Name', meta.name);
+      rows += row('Length', fmtNum(km,3) + ' km', true);
+      rows += row('Length', fmtNum(km*0.621371,3) + ' mi');
+      rows += row('Length', fmtNum(km*1000,1) + ' m');
+      rows += row('Vertices', gj.geometry.coordinates.length);
+    } else if(meta.type === 'polygon'){
+      const areaM2 = turf.area(gj);
+      const perimKm = turf.length(turf.polygonToLine(gj), {units:'kilometers'});
+      rows += row('Name', meta.name);
+      rows += row('Area', fmtNum(areaM2/1e6,4) + ' km²', true);
+      rows += row('Area', fmtNum(areaM2,0) + ' m²');
+      rows += row('Area', fmtNum(areaM2*0.000247105,3) + ' acres');
+      rows += row('Area', fmtNum(areaM2*0.000000386102,4) + ' mi²');
+      rows += row('Perimeter', fmtNum(perimKm,3) + ' km');
+    }
+    body.innerHTML = rows;
+  }
+
+  function row(k,v,pen){
+    return '<div class="readout-row"><span class="readout-k">'+k+'</span><span class="readout-v'+(pen?' pen':'')+'">'+v+'</span></div>';
+  }
+
+  function toDMS(deg, isLat){
+    const dir = isLat ? (deg>=0?'N':'S') : (deg>=0?'E':'W');
+    const abs = Math.abs(deg);
+    const d = Math.floor(abs);
+    const mFull = (abs-d)*60;
+    const m = Math.floor(mFull);
+    const s = ((mFull-m)*60).toFixed(2);
+    return d+'°'+m+"'"+s+'"'+dir;
+  }
+
+  // ---------------- UTM CONVERSION ----------------
+  function toUTM(lat, lon){
+    const a = 6378137.0, f = 1/298.257223563;
+    const k0 = 0.9996;
+    const e = Math.sqrt(f*(2-f));
+    const e2 = e*e, e4=e2*e2, e6=e2*e4;
+    const zone = Math.floor((lon+180)/6)+1;
+    const lonOrigin = (zone-1)*6-180+3;
+    const latR = lat*Math.PI/180, lonR = lon*Math.PI/180, lonOrigR = lonOrigin*Math.PI/180;
+    const N = a/Math.sqrt(1-e2*Math.sin(latR)*Math.sin(latR));
+    const T = Math.tan(latR)*Math.tan(latR);
+    const C = e2/(1-e2)*Math.cos(latR)*Math.cos(latR);
+    const A = Math.cos(latR)*(lonR-lonOrigR);
+    const M = a*((1 - e2/4 - 3*e4/64 - 5*e6/256)*latR
+      - (3*e2/8 + 3*e4/32 + 45*e6/1024)*Math.sin(2*latR)
+      + (15*e4/256 + 45*e6/1024)*Math.sin(4*latR)
+      - (35*e6/3072)*Math.sin(6*latR));
+    let easting = k0*N*(A + (1-T+C)*Math.pow(A,3)/6
+      + (5-18*T+T*T+72*C-58*(e2/(1-e2)))*Math.pow(A,5)/120) + 500000.0;
+    let northing = k0*(M + N*Math.tan(latR)*(A*A/2 + (5-T+9*C+4*C*C)*Math.pow(A,4)/24
+      + (61-58*T+T*T+600*C-330*(e2/(1-e2)))*Math.pow(A,6)/720));
+    if(lat<0) northing += 10000000.0;
+    const hemi = lat>=0 ? 'N' : 'S';
+    return { zone, hemi, easting, northing };
+  }
+
+  document.getElementById('convBtn').addEventListener('click', runConvert);
+  function runConvert(){
+    const lat = parseFloat(document.getElementById('convLat').value);
+    const lon = parseFloat(document.getElementById('convLon').value);
+    const out = document.getElementById('convOut');
+    if(isNaN(lat) || isNaN(lon)){
+      out.innerHTML = '<div class="readout-empty">Enter valid decimal degree values.</div>';
+      return;
+    }
+    const utm = toUTM(lat, lon);
+    const lines = [
+      ['Decimal Degrees', lat.toFixed(6)+', '+lon.toFixed(6)],
+      ['DMS', toDMS(lat,true)+' '+toDMS(lon,false)],
+      ['UTM Zone', utm.zone + utm.hemi],
+      ['UTM Easting', fmtNum(utm.easting,2)+' m'],
+      ['UTM Northing', fmtNum(utm.northing,2)+' m'],
+    ];
+    out.innerHTML = lines.map(([k,v])=>'<div class="conv-line"><span class="conv-k">'+k+'</span><span class="conv-v" data-copy="'+v+'">'+v+'</span></div>').join('');
+    out.querySelectorAll('.conv-v').forEach(el=>{
+      el.addEventListener('click', ()=>{
+        navigator.clipboard && navigator.clipboard.writeText(el.dataset.copy).catch(()=>{});
+        const orig = el.textContent; el.textContent = 'Copied'; setTimeout(()=>el.textContent=orig, 700);
+      });
+    });
+  }
+  runConvert();
+
+  // marker on map for converter point
+  let convMarker = null;
+  function placeConvMarker(lat, lon){
+    if(convMarker) map.removeLayer(convMarker);
+    convMarker = L.circleMarker([lat,lon], {radius:5, color:'#3E7068', fillColor:'#3E7068', fillOpacity:0.9, weight:1.5}).addTo(map);
+  }
+
+  // ---------------- DRAWING TOOLS ----------------
+  const trayBtns = document.querySelectorAll('.tray-btn[data-tool]');
+  trayBtns.forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const tool = btn.dataset.tool;
+      if(activeTool === tool){
+        stopDrawing();
+        return;
+      }
+      trayBtns.forEach(b=>b.classList.remove('active'));
+      btn.classList.add('active');
+      startDrawing(tool);
+    });
+  });
+
+  function stopDrawing(){
+    if(drawHandler){ drawHandler.disable(); drawHandler = null; }
+    activeTool = null;
+    trayBtns.forEach(b=>b.classList.remove('active'));
+    setMode('Idle');
+  }
+
+  function startDrawing(tool){
+    if(drawHandler){ drawHandler.disable(); }
+    activeTool = tool;
+    setMode('Drawing: ' + tool);
+    if(tool === 'point'){
+      drawHandler = new L.Draw.Marker(map, { icon: L.divIcon({className:''}) });
+    } else if(tool === 'line'){
+      drawHandler = new L.Draw.Polyline(map, { shapeOptions: styleFor('line') });
+    } else if(tool === 'polygon'){
+      drawHandler = new L.Draw.Polygon(map, { shapeOptions: styleFor('polygon') });
+    }
+    drawHandler.enable();
+  }
+
+  map.on(L.Draw.Event.CREATED, function(e){
+    const layer = e.layer;
+    const type = e.layerType === 'marker' ? 'point' : (e.layerType === 'polyline' ? 'line' : 'polygon');
+    addFeature(layer, type);
+    stopDrawing();
+  });
+
+  // ---------------- FEATURE LIST ----------------
+  function refreshFeatureList(){
+    const list = document.getElementById('featList');
+    const count = featureMeta.size;
+    document.getElementById('statCount').textContent = count;
+    if(count === 0){ list.innerHTML = '<div class="readout-empty">No features yet.</div>'; return; }
+    let html = '';
+    featureMeta.forEach((meta, layer)=>{
+      const icon = meta.type==='point' ? '●' : meta.type==='line' ? '╱' : '▲';
+      const isSel = layer === selectedLayer;
+      html += '<div class="featitem" data-fid="'+meta.id+'" style="'+(isSel?'background:var(--ink);border-color:var(--panel-border);':'')+'">'
+        + '<span class="fname" style="color:'+(isSel?'var(--pen)':'var(--paper)')+'">'+icon+' '+meta.name+'</span>'
+        + '<span class="fdel" data-del="'+meta.id+'">✕</span></div>';
+    });
+    list.innerHTML = html;
+    list.querySelectorAll('.featitem').forEach(el=>{
+      el.addEventListener('click', (ev)=>{
+        if(ev.target.dataset.del) return;
+        const fid = parseInt(el.dataset.fid);
+        for(const [layer, meta] of featureMeta.entries()){
+          if(meta.id === fid){ selectLayer(layer); map.fitBounds(layer.getBounds ? layer.getBounds() : L.latLngBounds([layer.getLatLng(),layer.getLatLng()]), {maxZoom:15}); break; }
+        }
+      });
+    });
+    list.querySelectorAll('.fdel').forEach(el=>{
+      el.addEventListener('click', (ev)=>{
+        ev.stopPropagation();
+        const fid = parseInt(el.dataset.del);
+        for(const [layer, meta] of featureMeta.entries()){
+          if(meta.id === fid){
+            drawnItems.removeLayer(layer);
+            featureMeta.delete(layer);
+            if(selectedLayer === layer){ selectedLayer = null; document.getElementById('measureBody').innerHTML = '<div class="readout-empty">Select Point, Line, or Area from the tray, then draw on the map to see live measurements.</div>'; }
+            break;
+          }
+        }
+        refreshFeatureList();
+        updateBufferState();
+      });
+    });
+  }
+
+  document.getElementById('zoomAllBtn').addEventListener('click', ()=>{
+    if(drawnItems.getLayers().length === 0) return;
+    map.fitBounds(drawnItems.getBounds(), {padding:[30,30]});
+  });
+
+  document.getElementById('clearBtn').addEventListener('click', ()=>{
+    drawnItems.clearLayers();
+    featureMeta.clear();
+    selectedLayer = null;
+    document.getElementById('measureBody').innerHTML = '<div class="readout-empty">Select Point, Line, or Area from the tray, then draw on the map to see live measurements.</div>';
+    refreshFeatureList();
+    updateBufferState();
+  });
+
+  // ---------------- BUFFER ----------------
+  document.getElementById('bufferBtn').addEventListener('click', ()=>{
+    if(!selectedLayer || !featureMeta.has(selectedLayer)) return;
+    const dist = parseFloat(document.getElementById('bufferDist').value);
+    const unit = document.getElementById('bufferUnit').value;
+    if(isNaN(dist) || dist <= 0) return;
+    const gj = selectedLayer.toGeoJSON();
+    const buffered = turf.buffer(gj, dist, {units: unit});
+    const layer = L.geoJSON(buffered, { style: { color:'#8FA0A6', weight:1.5, dashArray:'4 3', fillColor:'#8FA0A6', fillOpacity:0.08 } });
+    const bufferLayer = layer.getLayers()[0];
+    addFeature(bufferLayer, 'polygon');
+  });
+
+  // ---------------- IMPORT / EXPORT ----------------
+  document.getElementById('importBtn').addEventListener('click', ()=> document.getElementById('fileInput').click());
+  document.getElementById('fileInput').addEventListener('change', (e)=>{
+    const file = e.target.files[0];
+    if(!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev)=>{
+      try{
+        const gj = JSON.parse(ev.target.result);
+        const layer = L.geoJSON(gj);
+        layer.eachLayer(l=>{
+          let type = 'polygon';
+          if(l instanceof L.Marker) type = 'point';
+          else if(l instanceof L.Polyline && !(l instanceof L.Polygon)) type = 'line';
+          if(l instanceof L.Marker){
+            const ll = l.getLatLng();
+            const cm = L.circleMarker(ll);
+            addFeature(cm, 'point');
+          } else {
+            addFeature(l, type);
+          }
+        });
+        if(drawnItems.getLayers().length) map.fitBounds(drawnItems.getBounds(), {padding:[30,30]});
+      } catch(err){
+        alert('Could not parse that file as GeoJSON.');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  });
+
+  document.getElementById('exportBtn').addEventListener('click', ()=>{
+    if(featureMeta.size === 0){ alert('No features to export yet.'); return; }
+    const fc = drawnItems.toGeoJSON();
+    fc.features.forEach((f,i)=>{
+      const layer = drawnItems.getLayers()[i];
+      const meta = featureMeta.get(layer);
+      if(meta){ f.properties = { name: meta.name, type: meta.type }; }
+    });
+    const blob = new Blob([JSON.stringify(fc, null, 2)], {type:'application/geo+json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'meridian-export.geojson';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  });
+
+  // ---------------- STATUS BAR ----------------
+  map.on('mousemove', (e)=>{
+    document.getElementById('statCursor').textContent = e.latlng.lat.toFixed(5) + ', ' + e.latlng.lng.toFixed(5);
+  });
+  function updateZoomScale(){
+    document.getElementById('statZoom').textContent = map.getZoom();
+    const center = map.getCenter();
+    const metersPerPx = 156543.03392 * Math.cos(center.lat*Math.PI/180) / Math.pow(2, map.getZoom());
+    document.getElementById('statScale').textContent = '1:' + Math.round(metersPerPx / 0.00028);
+  }
+  map.on('zoomend moveend', updateZoomScale);
+  updateZoomScale();
+
+  map.on('click', ()=>{ if(!activeTool){ /* click on empty map deselects */ } });
+
+})();
+</script>
+</body>
+</html>
